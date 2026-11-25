@@ -13,9 +13,7 @@ module TS = Bigraph__Ts
 
 
 
-
-
-let ion_a = Big.ion (Face.make ["a"]) (Ctrl.make "A" 1)
+let ion_a = Bigraph__Big.ion (Face.make ["a"]) (Ctrl.make "A" 1)
 
 let ion_b = Big.ion Face.empty (Ctrl.make "B" 0)
 
@@ -84,10 +82,55 @@ let r3 = R.fix s0 [ rule ]
 
 let pc = R.P_class [ rule ]
 
-let (ts, stats) =
+(* Explore the client/server example independently of the chemistry model. *)
+let (bigraph_transition_system, bigraph_transition_system_stats) =
   try R.bfs ~s0:s0 ~priorities:[pc] ~predicates:[]
         ~max:50 (fun _ _ -> ())
   with R.MAX (g, s) -> (g,s)
+
+let server_transition_system = bigraph_transition_system
+let server_transition_system_stats = bigraph_transition_system_stats
+let ts = server_transition_system
+let stats = server_transition_system_stats
+
+let chemical_solution =
+  Big.nest
+    (Big.ion Face.empty (Ctrl.make "Solution" 0))
+    (Big.par
+       (Big.nest (Big.ion Face.empty (Ctrl.make "Peptide" 0)) Big.one)
+       (Big.par
+          (Big.nest (Big.ion Face.empty (Ctrl.make "Molecule" 0)) Big.one)
+          (Big.par
+             (Big.nest (Big.ion Face.empty (Ctrl.make "DMF" 0)) Big.one)
+             (Big.nest (Big.ion Face.empty (Ctrl.make "ReadyToMix" 0))
+                Big.one))))
+
+let chemistry_reaction name before after =
+  R.parse_react_unsafe ~name
+    ~lhs:(Big.ion Face.empty (Ctrl.make before 0))
+    ~rhs:(Big.ion Face.empty (Ctrl.make after 0))
+    () None
+
+let chemistry_reactions =
+  [
+    chemistry_reaction "mix" "ReadyToMix" "Mixed";
+    chemistry_reaction "set_temperature" "Mixed" "TemperatureAdjusted";
+    chemistry_reaction "agitate" "TemperatureAdjusted" "Agitated";
+    chemistry_reaction "incubate" "Agitated" "Conjugated";
+  ]
+
+let chemistry_priority = R.P_class chemistry_reactions
+
+(* The stages model the mix, temperature change, agitation, and incubation
+   in examples/test1.tide; the peptide, molecule, and solvent persist. *)
+let (chemistry_transition_system, chemistry_transition_system_stats) =
+  try
+    R.bfs ~s0:chemical_solution ~priorities:[ chemistry_priority ]
+      ~predicates:[] ~max:50 (fun _ _ -> ())
+  with R.MAX (graph, stats) -> (graph, stats)
+
+let example_transition_system = chemistry_transition_system
+let example_transition_system_stats = chemistry_transition_system_stats
 
 module WP = Pbrs.Make (S)
 let wr =
@@ -125,4 +168,25 @@ let save_tikz_to_dir bigraph dir filename =
   Tikz.big_to_tikz bigraph |> output_string oc;
   close_out oc
 
+(* Export each state in a generated transition system. *)
+let save_ts_to_dot ts dir =
+  R.iter_states
+    (fun id state ->
+      let filename = "state_" ^ string_of_int id ^ ".dot" in
+      save_dot_to_dir state dir filename)
+    ts
 
+let save_ts_to_tikz ts dir =
+  R.iter_states
+    (fun id state ->
+      let filename = "state_" ^ string_of_int id ^ ".tex" in
+      save_tikz_to_dir state dir filename)
+    ts
+
+let save_ts_to_dir ts dir name =
+  R.iter_states
+    (fun id state ->
+      let basename = Printf.sprintf "%s_state_%d" name id in
+      save_dot_to_dir state dir (basename ^ ".dot");
+      save_tikz_to_dir state dir (basename ^ ".tex"))
+    ts
