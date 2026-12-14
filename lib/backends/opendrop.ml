@@ -1,3 +1,7 @@
+(*Initalise bytestring for opendrop fluxels*)
+let opendrop_bs = Bytes.make 16 (Char.chr 0)
+
+
 (* Function to toggle bit values in bytearray, used mainly for electrode activation *)
 let togglebit bs byten bitn =
   let byte = Bytes.get bs byten in

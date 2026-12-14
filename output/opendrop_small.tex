@@ -1,0 +1,139 @@
+
+
+\documentclass[crop,tikz]{standalone}
+\usetikzlibrary{fit, positioning, calc, shapes, shapes.geometric, arrows, arrows.meta}
+\tikzset{
+  big edge/.style={green, thick,},
+  big edgec/.style={big edge, -{Bar[fill=green,green,width=4,length=0,sep=0]}},
+  big region/.style={draw, rectangle, rounded corners=1.5, dashed, dash pattern=on 1pt off 1pt, thin, gray,},
+  big site/.style={big region, fill=gray!60, text=black,},
+  big react/.style={black, thick, -stealth, line width=3, shorten <=3, shorten >=3,},
+  big react rev/.style={black, thick, stealth-stealth, line width=3, shorten <=3, shorten >=3,},
+  big inst map/.style={thick, -stealth, blue, dashed},
+  lbl/.style={font=\tiny\sf, inner sep=1,},
+  lbl conc/.style={font=\tiny, inner sep=1,}
+}
+\usepackage{amsmath,amssymb}
+\DeclareMathOperator{\react}{\mathrel{\frac{\raisebox{0.75mm}{\begin{scriptsize}\ensuremath{\hspace*{1mm}\ \hspace*{1mm}}\end{scriptsize}}}{}} \joinrel{\!\!\vartriangleright}}
+\newcommand{\reactp}[1]{\operatorname{\mathrel{\frac{\raisebox{0.75mm}{\begin{scriptsize}\ensuremath{\hspace*{1mm}\ #1 \hspace*{1mm}}\end{scriptsize}}}{}} \joinrel{\!\!\vartriangleright}}}
+\DeclareMathOperator{\rrul}{\mathrel{\frac{\raisebox{0.75mm}{\begin{scriptsize}\ensuremath{\hspace*{1mm}\ \hspace*{1mm}}\end{scriptsize}}}{}} \joinrel{\!\!\blacktriangleright}}
+\newcommand{\rrulp}[1]{\operatorname{\mathrel{\frac{\raisebox{0.75mm}{\begin{scriptsize}\ensuremath{\hspace*{1mm}\ #1 \hspace*{1mm}}\end{scriptsize}}}{}} \joinrel{\!\!\blacktriangleright}}}
+\newcommand{\rrula}[2]{\operatorname{\mathrel{\frac{\raisebox{0.75mm}{\begin{scriptsize}\ensuremath{\hspace*{1mm}\ #1 \hspace*{1mm}}\end{scriptsize}}}{\begin{scriptsize}\ensuremath{\hspace*{1mm}\ #2 \hspace*{1mm}}\end{scriptsize}}}\joinrel{\!\!\blacktriangleright}}}
+
+\begin{document}
+
+\begin{tikzpicture}[
+  ,
+_BIG_west/.append style = {draw, rounded corners=0.8},
+_BIG_south/.append style = {draw, rounded corners=0.8},
+_BIG_north/.append style = {draw, rounded corners=0.8},
+_BIG_inactive/.append style = {draw, rounded corners=0.8},
+_BIG_grid/.append style = {draw, rounded corners=0.8},
+_BIG_fluxel/.append style = {draw, rounded corners=0.8},
+_BIG_east/.append style = {draw, rounded corners=0.8},
+_BIG_droplet/.append style = {draw, rounded corners=0.8},
+_BIG_chem/.append style = {draw, rounded corners=0.8},
+_BIG_active/.append style = {draw, rounded corners=0.8}
+  ]
+    
+\node[_BIG_west,  label={[inner sep=0.5, name=n2l]north:{\sf\tiny West}}] (n2) {};
+\node[_BIG_east, right=1.00 of n2, label={[inner sep=0.5, name=n3l]north:{\sf\tiny East}}] (n3) {};
+\node[_BIG_north, right=1.00 of n3, label={[inner sep=0.5, name=n4l]north:{\sf\tiny North}}] (n4) {};
+\node[_BIG_south, right=1.00 of n4, label={[inner sep=0.5, name=n5l]north:{\sf\tiny South}}] (n5) {};
+\node[_BIG_inactive, right=1.00 of n5, label={[inner sep=0.5, name=n6l]north:{\sf\tiny Inactive}}] (n6) {};
+\node[_BIG_chem, right=1.00 of n6, label={[inner sep=0.5, name=n8l]north:{\sf\tiny Chem}}] (n8) {};
+\node[_BIG_west, right=1.00 of n8, label={[inner sep=0.5, name=n10l]north:{\sf\tiny West}}] (n10) {};
+\node[_BIG_east, right=1.00 of n10, label={[inner sep=0.5, name=n11l]north:{\sf\tiny East}}] (n11) {};
+\node[_BIG_north, right=1.00 of n11, label={[inner sep=0.5, name=n12l]north:{\sf\tiny North}}] (n12) {};
+\node[_BIG_south, right=1.00 of n12, label={[inner sep=0.5, name=n13l]north:{\sf\tiny South}}] (n13) {};
+\node[_BIG_active, right=1.00 of n13, label={[inner sep=0.5, name=n14l]north:{\sf\tiny Active}}] (n14) {};
+\node[_BIG_west, right=1.00 of n14, label={[inner sep=0.5, name=n16l]north:{\sf\tiny West}}] (n16) {};
+\node[_BIG_east, right=1.00 of n16, label={[inner sep=0.5, name=n17l]north:{\sf\tiny East}}] (n17) {};
+\node[_BIG_north, right=1.00 of n17, label={[inner sep=0.5, name=n18l]north:{\sf\tiny North}}] (n18) {};
+\node[_BIG_south, right=1.00 of n18, label={[inner sep=0.5, name=n19l]north:{\sf\tiny South}}] (n19) {};
+\node[_BIG_inactive, right=1.00 of n19, label={[inner sep=0.5, name=n20l]north:{\sf\tiny Inactive}}] (n20) {};
+\node[_BIG_west, right=1.00 of n20, label={[inner sep=0.5, name=n22l]north:{\sf\tiny West}}] (n22) {};
+\node[_BIG_east, right=1.00 of n22, label={[inner sep=0.5, name=n23l]north:{\sf\tiny East}}] (n23) {};
+\node[_BIG_north, right=1.00 of n23, label={[inner sep=0.5, name=n24l]north:{\sf\tiny North}}] (n24) {};
+\node[_BIG_south, right=1.00 of n24, label={[inner sep=0.5, name=n25l]north:{\sf\tiny South}}] (n25) {};
+\node[_BIG_inactive, right=1.00 of n25, label={[inner sep=0.5, name=n26l]north:{\sf\tiny Inactive}}] (n26) {};
+\node[_BIG_west, right=1.00 of n26, label={[inner sep=0.5, name=n28l]north:{\sf\tiny West}}] (n28) {};
+\node[_BIG_east, right=1.00 of n28, label={[inner sep=0.5, name=n29l]north:{\sf\tiny East}}] (n29) {};
+\node[_BIG_north, right=1.00 of n29, label={[inner sep=0.5, name=n30l]north:{\sf\tiny North}}] (n30) {};
+\node[_BIG_south, right=1.00 of n30, label={[inner sep=0.5, name=n31l]north:{\sf\tiny South}}] (n31) {};
+\node[_BIG_inactive, right=1.00 of n31, label={[inner sep=0.5, name=n32l]north:{\sf\tiny Inactive}}] (n32) {};
+\node[_BIG_west, right=1.00 of n32, label={[inner sep=0.5, name=n34l]north:{\sf\tiny West}}] (n34) {};
+\node[_BIG_east, right=1.00 of n34, label={[inner sep=0.5, name=n35l]north:{\sf\tiny East}}] (n35) {};
+\node[_BIG_north, right=1.00 of n35, label={[inner sep=0.5, name=n36l]north:{\sf\tiny North}}] (n36) {};
+\node[_BIG_south, right=1.00 of n36, label={[inner sep=0.5, name=n37l]north:{\sf\tiny South}}] (n37) {};
+\node[_BIG_inactive, right=1.00 of n37, label={[inner sep=0.5, name=n38l]north:{\sf\tiny Inactive}}] (n38) {};
+\node[_BIG_droplet, fit=(n8)(n8l), label={[inner sep=0.5, name=n7l]north:{\sf\tiny Droplet}}] (n7) {};
+\node[_BIG_fluxel, fit=(n14)(n14l)(n13)(n13l)(n12)(n12l)(n11)(n11l)(n10)(n10l), label={[inner sep=0.5, name=n9l]north:{\sf\tiny Fluxel}}] (n9) {};
+\node[_BIG_fluxel, fit=(n20)(n20l)(n19)(n19l)(n18)(n18l)(n17)(n17l)(n16)(n16l), label={[inner sep=0.5, name=n15l]north:{\sf\tiny Fluxel}}] (n15) {};
+\node[_BIG_fluxel, fit=(n26)(n26l)(n25)(n25l)(n24)(n24l)(n23)(n23l)(n22)(n22l), label={[inner sep=0.5, name=n21l]north:{\sf\tiny Fluxel}}] (n21) {};
+\node[_BIG_fluxel, fit=(n32)(n32l)(n31)(n31l)(n30)(n30l)(n29)(n29l)(n28)(n28l), label={[inner sep=0.5, name=n27l]north:{\sf\tiny Fluxel}}] (n27) {};
+\node[_BIG_fluxel, fit=(n38)(n38l)(n37)(n37l)(n36)(n36l)(n35)(n35l)(n34)(n34l), label={[inner sep=0.5, name=n33l]north:{\sf\tiny Fluxel}}] (n33) {};
+\node[_BIG_fluxel, fit=(n7)(n7l)(n6)(n6l)(n5)(n5l)(n4)(n4l)(n3)(n3l)(n2)(n2l), label={[inner sep=0.5, name=n1l]north:{\sf\tiny Fluxel}}] (n1) {};
+\node[_BIG_grid, fit=(n33)(n33l)(n27)(n27l)(n21)(n21l)(n15)(n15l)(n9)(n9l)(n1)(n1l), label={[inner sep=0.5, name=n0l]north:{\sf\tiny Grid}}] (n0) {};
+\node[big region, fit=(n0)(n0l)] (r0) {};
+\node[] at ($(r0.north west) + (0,0.3)$) (name_h0_0) {\tiny $h0_0$};
+\node[right=1 of name_h0_0] (name_h0_1) {\tiny $h0_1$};
+\node[right=1 of name_h0_1] (name_h0_2) {\tiny $h0_2$};
+\node[right=1 of name_h0_2] (name_h0_3) {\tiny $h0_3$};
+\node[right=1 of name_h0_3] (name_h1_0) {\tiny $h1_0$};
+\node[right=1 of name_h1_0] (name_h1_1) {\tiny $h1_1$};
+\node[right=1 of name_h1_1] (name_h1_2) {\tiny $h1_2$};
+\node[right=1 of name_h1_2] (name_h1_3) {\tiny $h1_3$};
+\node[right=1 of name_h1_3] (name_nacl) {\tiny $nacl$};
+\node[right=1 of name_nacl] (name_v0_0) {\tiny $v0_0$};
+\node[right=1 of name_v0_0] (name_v0_1) {\tiny $v0_1$};
+\node[right=1 of name_v0_1] (name_v0_2) {\tiny $v0_2$};
+\node[right=1 of name_v0_2] (name_v1_0) {\tiny $v1_0$};
+\node[right=1 of name_v1_0] (name_v1_1) {\tiny $v1_1$};
+\node[right=1 of name_v1_1] (name_v1_2) {\tiny $v1_2$};
+\node[right=1 of name_v1_2] (name_v2_0) {\tiny $v2_0$};
+\node[right=1 of name_v2_0] (name_v2_1) {\tiny $v2_1$};
+\node[right=1 of name_v2_1] (name_v2_2) {\tiny $v2_2$};
+\draw[big edge] (n2) to[out=0,in=-90] (name_h0_0);
+\coordinate (h0) at ($(n3) + (0.3,0.3)$);
+\draw[big edge] (n3) to[out=0,in=-90] (h0);
+\draw[big edge] (n10) to[out=0,in=-90] (h0);
+\draw[big edge] (name_h0_1) to[out=-90,in=90] (h0);
+\coordinate (h1) at ($(n11) + (0.3,0.3)$);
+\draw[big edge] (n11) to[out=0,in=-90] (h1);
+\draw[big edge] (n16) to[out=0,in=-90] (h1);
+\draw[big edge] (name_h0_2) to[out=-90,in=90] (h1);
+\draw[big edge] (n17) to[out=0,in=-90] (name_h0_3);
+\draw[big edge] (n22) to[out=0,in=-90] (name_h1_0);
+\coordinate (h2) at ($(n23) + (0.3,0.3)$);
+\draw[big edge] (n23) to[out=0,in=-90] (h2);
+\draw[big edge] (n28) to[out=0,in=-90] (h2);
+\draw[big edge] (name_h1_1) to[out=-90,in=90] (h2);
+\coordinate (h3) at ($(n29) + (0.3,0.3)$);
+\draw[big edge] (n29) to[out=0,in=-90] (h3);
+\draw[big edge] (n34) to[out=0,in=-90] (h3);
+\draw[big edge] (name_h1_2) to[out=-90,in=90] (h3);
+\draw[big edge] (n35) to[out=0,in=-90] (name_h1_3);
+\draw[big edge] (n8) to[out=0,in=-90] (name_nacl);
+\draw[big edge] (n4) to[out=0,in=-90] (name_v0_0);
+\draw[big edge] (n12) to[out=0,in=-90] (name_v0_1);
+\draw[big edge] (n18) to[out=0,in=-90] (name_v0_2);
+\coordinate (h4) at ($(n5) + (0.3,0.3)$);
+\draw[big edge] (n5) to[out=0,in=-90] (h4);
+\draw[big edge] (n24) to[out=0,in=-90] (h4);
+\draw[big edge] (name_v1_0) to[out=-90,in=90] (h4);
+\coordinate (h5) at ($(n13) + (0.3,0.3)$);
+\draw[big edge] (n13) to[out=0,in=-90] (h5);
+\draw[big edge] (n30) to[out=0,in=-90] (h5);
+\draw[big edge] (name_v1_1) to[out=-90,in=90] (h5);
+\coordinate (h6) at ($(n19) + (0.3,0.3)$);
+\draw[big edge] (n19) to[out=0,in=-90] (h6);
+\draw[big edge] (n36) to[out=0,in=-90] (h6);
+\draw[big edge] (name_v1_2) to[out=-90,in=90] (h6);
+\draw[big edge] (n25) to[out=0,in=-90] (name_v2_0);
+\draw[big edge] (n31) to[out=0,in=-90] (name_v2_1);
+\draw[big edge] (n37) to[out=0,in=-90] (name_v2_2);
+
+\end{tikzpicture}
+  
+\end{document}

@@ -1,9 +1,17 @@
 (executable
  (public_name tidescript)
  (name main)
+ (modules main)
  (libraries tidescript))
 
 (executable
  (public_name test_bigraphs)
  (name test_bigraphs)
+ (modules test_bigraphs)
  (libraries tidescript))
+
+(executable
+ (public_name test_opendrop)
+ (name test_opendrop)
+ (modules test_opendrop)
+ (libraries tidescript unix))
