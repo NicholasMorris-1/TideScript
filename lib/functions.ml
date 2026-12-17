@@ -826,6 +826,37 @@ let convert_mgML_to_mm (conc: float) (solute: solute) : float =
 
 
 
+(* Substituting a parameter into a volume or a unit: a call can pass both
+   the number and the unit ("call conjugate sol_x sol_y 1.5 uL"), so both
+   positions have to accept a parameter name. *)
+let subst_volume (old_var : string) (new_var : string) (vol : volume_type) : volume_type =
+  match vol with
+  | NoVolume -> NoVolume
+  | Volume v ->
+      if string_of_float v = old_var then Volume (float_of_string new_var) else Volume v
+  | VolumeParam param ->
+      if param = old_var then
+        (try Volume (float_of_string new_var) with _ -> VolumeParam new_var)
+      else VolumeParam param
+
+let subst_vol_unit (old_var : string) (new_var : string) (unit : volume_unit) : volume_unit =
+  match unit with
+  | VolumeUnitParam param when param = old_var -> (
+      match new_var with
+      | "L" -> Liters
+      | "mL" | "ML" -> Milliliters
+      | "uL" | "UL" -> Microliters
+      | _ -> VolumeUnitParam new_var)
+  | u -> u
+
+let subst_args (old_var : string) (new_var : string) (args : arg list) : arg list =
+  List.map
+    (function
+      | StringArg s when s = old_var -> StringArg new_var
+      | FloatArg f when string_of_float f = old_var -> FloatArg (float_of_string new_var)
+      | arg -> arg)
+    args
+
 let rec substitute_var (old_var : string) (new_var : string) (expr : expression) : expression =
   match expr with
   | Sequence (e1, e2) ->
@@ -855,33 +886,8 @@ let rec substitute_var (old_var : string) (new_var : string) (expr : expression)
       let new_s3 = if s3 = old_var then new_var else s3 in
       let new_eq1 = if string_of_float eq1 = old_var then float_of_string new_var else eq1 in
       let new_eq2 = if string_of_float eq2 = old_var then float_of_string new_var  else  eq2 in
-      let new_vol = 
-        match vol with
-        | NoVolume -> NoVolume
-        | Volume v ->
-            if string_of_float v = old_var then 
-              Volume (float_of_string new_var) 
-            else 
-              Volume v
-        | VolumeParam param_name ->
-            if param_name = old_var then
-              (try Volume (float_of_string new_var) with _ -> VolumeParam new_var)
-            else
-              VolumeParam param_name
-      in
-      let new_volunit =
-        match vol_unit with
-        | VolumeUnitParam param_name ->
-            if param_name = old_var then
-              (* Convert string to actual unit type *)
-              (match new_var with
-              | "L" -> Liters
-              | "mL" | "ML" -> Milliliters
-              | "uL" | "UL" -> Microliters
-              | _ -> VolumeUnitParam new_var)
-            else VolumeUnitParam param_name
-        | Liters | Milliliters | Microliters as unit -> unit
-      in
+      let new_vol = subst_volume old_var new_var vol in
+      let new_volunit = subst_vol_unit old_var new_var vol_unit in
       Mix (new_s1, new_s2, new_s3, new_eq1, new_eq2, new_vol, new_volunit)
   | Agitate s ->
       let new_s = if s = old_var then new_var else s in
@@ -898,16 +904,39 @@ let rec substitute_var (old_var : string) (new_var : string) (expr : expression)
      Protocol (name, returntype, arglist, new_e)
   | Call_void (s, args) ->
      let new_s = if s = old_var then new_var else s in
-       let new_args = List.map (function
-          | StringArg s when s = old_var -> StringArg new_var
-          | FloatArg f when string_of_float f = old_var -> FloatArg (float_of_string new_var)
-          | arg -> arg
-                        ) args in
+       let new_args = subst_args old_var new_var args in
        Call_void (new_s, new_args)
   | Return s ->
      let new_s = if s = old_var then new_var else s in
      Return new_s
   | Print -> Print
+  (* The vessel operations: a protocol's parameter is usually the vessel it
+     works on ("call deprotection rv_a"), so these have to substitute too. *)
+  | AddTo (s1, vol, unit, s2) ->
+      let new_s1 = if s1 = old_var then new_var else s1 in
+      let new_s2 = if s2 = old_var then new_var else s2 in
+      AddTo (new_s1, subst_volume old_var new_var vol, subst_vol_unit old_var new_var unit, new_s2)
+  | Drain s -> Drain (if s = old_var then new_var else s)
+  | Dispense s -> Dispense (if s = old_var then new_var else s)
+  | Neat (s1, s2) ->
+      Neat ((if s1 = old_var then new_var else s1), if s2 = old_var then new_var else s2)
+  | AddResin (s1, loading, s2) ->
+      AddResin ((if s1 = old_var then new_var else s1), loading,
+                (if s2 = old_var then new_var else s2))
+  | AddRV (s1, s2, mass) ->
+      AddRV ((if s1 = old_var then new_var else s1), (if s2 = old_var then new_var else s2), mass)
+  | AASolution (var, aa, args1, args2) ->
+      AASolution ((if var = old_var then new_var else var), aa, args1, args2)
+  | Call (s, args) -> Call ((if s = old_var then new_var else s), subst_args old_var new_var args)
+  | Call_2 (s, args) -> Call_2 ((if s = old_var then new_var else s), subst_args old_var new_var args)
+  | Call_solution (s1, s2, args) ->
+      Call_solution ((if s1 = old_var then new_var else s1),
+                     (if s2 = old_var then new_var else s2),
+                     subst_args old_var new_var args)
+  | Call_solution_2 (s1, s2, args) ->
+      Call_solution_2 ((if s1 = old_var then new_var else s1),
+                       (if s2 = old_var then new_var else s2),
+                       subst_args old_var new_var args)
   | _ -> expr
 
 let substitute_multiple_vars (subst_list : (string * string) list) (expr : expression) : expression =
