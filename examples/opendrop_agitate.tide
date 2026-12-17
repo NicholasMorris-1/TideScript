@@ -1,0 +1,24 @@
+#Mixing, heating and agitation. The OpenDrop has no agitator, so shaking
+#a droplet means shuttling it between two electrodes; a droplet on a heat
+#zone shuttles within the zone so it stays hot. The wait says how long to
+#keep it up, which the BRS models as a bounded number of cycles.
+
+#declare peptide
+peptide pep_a = <SADCLKSCLRMCPDRIIL>;
+
+#declare molecule
+molecule mol_b = (C14H31N7O8S);
+
+#declare solvents
+solvent dmf;
+
+#init solutions by passing in materials
+solution sol_x = [pep_a(2.0 mM)] in [dmf];
+solution sol_y = [mol_b(2.87 mgML)] in [dmf];
+
+solution sol_z = mix sol_x (1.0 eq) + sol_y (3.0 eq) at 50.0 mL;
+
+changeTemp sol_z to 95.0 C;
+agitate sol_z;
+wait for 3 hours;
+stop agitate sol_z

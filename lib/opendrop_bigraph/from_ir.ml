@@ -4,8 +4,7 @@
    front end emits as JSON ([Ir.of_file]) and builds the bigraphical
    reactive system that models running it.
 
-   It is being written a piece at a time. So far it does the first one:
-   placing the program's reagents on the board.
+   It is being written a piece at a time.
 
    A declared solution ("solution sol_x = [pep_a(2.0 mM)] in [dmf]") is
    not an operation; it is a statement about what the board starts with.
@@ -14,11 +13,37 @@
    with droplets of that reagent. The board has four units, which is the
    hard limit on how many reagents a program can use.
 
-   The second piece: a solution made by mixing two others. Each parent
-   dispenses a droplet, both droplets travel to the same cell, and there
-   they merge. The IR's [load] steps do the dispensing and its [mix]
-   steps the rest; where the two droplets meet is this module's choice,
-   since the IR says nothing about the board. *)
+   A solution made by mixing two others: each parent dispenses a droplet,
+   both droplets travel to the same cell, and there they merge. The IR's
+   [load] steps do the dispensing and its [mix] steps the rest; where the
+   two droplets meet is this module's choice, since the IR says nothing
+   about the board.
+
+   changeTemp switches a heater on and routes the droplet onto its zone --
+   the zone it is already on, if any, otherwise the first with a free
+   cell. The heater goes on first, so the droplet never waits on a cold
+   cell.
+
+   Agitation and waiting. The OpenDrop has no agitator: neither the V4
+   firmware (OpenDropV42.ino) nor OpenDropController has a mixing,
+   shaking or shuttling routine, and the two magnets the firmware drives
+   (set_Magnet) are for magnetic beads, not for stirring a droplet. On a
+   digital-microfluidics board a droplet is agitated the only way it can
+   be, by moving it: energising the electrode under it and the one beside
+   it in turn, so the droplet travels back and forth and its contents are
+   sheared. So [agitate] becomes a shuttle between the droplet's cell and
+   a neighbour, and [wait] says how long to keep it up. A droplet on a
+   heat zone shuttles within that zone, so it does not cool down.
+
+   Real durations cannot be expanded into frames. OpenDropController
+   steps its dispensing frames 500 ms apart (Dispense.java, "delay(500 *
+   i, ...)"), so one cycle -- out and back, two frames -- is about a
+   second, and "wait for 3 hours" would be ten thousand cycles and twice
+   as many states. This BRS answers questions about reachability and
+   interference, not about wall-clock time, so a wait is modelled by a
+   bounded number of cycles ([?cycles]) and the hours it stands for are
+   reported separately ([timing]). Modelling duration itself wants rates,
+   which means [Sbrs], not more frames. *)
 
 open Fluxel
 
@@ -75,7 +100,15 @@ let mix_sites (l : Board.layout) : (int * int) list =
    is the one that checks it; this is only to choose sensibly. *)
 type placement = { mutable at : (string * (int * int)) list }
 
-let experiment ?(layout = Board.opendrop) (p : Ir.program) : Experiment.t =
+(* Seconds a frame takes on the hardware: OpenDropController spaces its
+   dispensing frames 500 ms apart (Dispense.java). Used only to say what
+   a modelled shuttle stands for in real time. *)
+let frame_seconds = 0.5
+
+(* Out and back: two moves, so two frames *)
+let cycle_seconds = 2. *. frame_seconds
+
+let experiment ?(layout = Board.opendrop) ?(cycles = 2) (p : Ir.program) : Experiment.t =
   let assignment = reservoirs ~layout p in
   let units = layout.dispensers in
   let sites = mix_sites layout in
@@ -124,6 +157,21 @@ let experiment ?(layout = Board.opendrop) (p : Ir.program) : Experiment.t =
                 fail "changeTemp %s: every heat zone is occupied, so there is nowhere to heat it"
                   name))
   in
+  (* Where a droplet shuttles to: a free neighbour, and if it is being
+     heated, one in the same zone so it stays on the heater. *)
+  let shuttle_cell name q =
+    let free n = in_grid n && (not (occupied n)) && not (List.mem n wells) in
+    let within_zone =
+      match zone_of q with
+      | Some z -> List.filter (fun n -> List.mem n (Board.zone_cells z)) (neighbours q)
+      | None -> []
+    in
+    match List.find_opt free (within_zone @ neighbours q) with
+    | Some n -> n
+    | None -> fail "agitate %s: no free cell next to %s to shuttle into" name (Experiment.show q)
+  in
+  (* Which droplets are being shaken *)
+  let agitating = ref [] in
   let ops = ref [] in
   let add o = ops := o :: !ops in
   let step = function
@@ -159,9 +207,27 @@ let experiment ?(layout = Board.opendrop) (p : Ir.program) : Experiment.t =
         if List.assoc_opt name drops.at <> Some cell then (
           add (Experiment.move name cell);
           place name cell)
-    (* Shaking and waiting have no counterpart in electrodes: a merged
-       droplet is already shuttled back and forth by the mix itself. *)
-    | Ir.Set_agitation _ | Ir.Hold _ | Ir.Output _ -> ()
+    (* Agitation is not an electrode state, it is movement, so switching
+       it on emits nothing: the waiting is what produces the shuttling. *)
+    | Ir.Set_agitation { subject = Ir.Sample name; on } ->
+        if not (List.mem_assoc name drops.at) then
+          fail "agitate %s: it is not on the board" name;
+        agitating :=
+          (if on then name :: List.filter (( <> ) name) !agitating
+           else List.filter (( <> ) name) !agitating)
+    | Ir.Hold { hours } ->
+        (* Only what is being shaken does anything while the program waits *)
+        List.iter
+          (fun name ->
+            let home = List.assoc name drops.at in
+            let out = shuttle_cell name home in
+            for _ = 1 to cycles do
+              add (Experiment.move name out);
+              add (Experiment.move name home)
+            done)
+          (List.rev !agitating);
+        ignore hours
+    | Ir.Output _ -> ()
     | other ->
         fail "%s is not implemented for OpenDrop yet"
           (match other with
@@ -170,14 +236,53 @@ let experiment ?(layout = Board.opendrop) (p : Ir.program) : Experiment.t =
           | Ir.Dispense_sample _ -> "dispense"
           | Ir.Drain_vessel _ -> "drain"
           | Ir.Set_temperature _ -> "changeTemp on a vessel"
+          | Ir.Set_agitation _ -> "agitate on a vessel"
           | _ -> "this step")
   in
   List.iter step p.steps;
   List.concat (List.rev !ops)
 
 (* The whole thing: a program as a bigraphical reactive system *)
-let brs ?(layout = Board.opendrop) (p : Ir.program) : Experiment.brs =
-  Experiment.compile ~layout ~reagents:(reservoirs ~layout p) (experiment ~layout p)
+let brs ?(layout = Board.opendrop) ?(cycles = 2) (p : Ir.program) : Experiment.brs =
+  Experiment.compile ~layout ~reagents:(reservoirs ~layout p) (experiment ~layout ~cycles p)
+
+(* ------------------------------------------------------------------ *)
+(* What the model leaves out                                          *)
+(* ------------------------------------------------------------------ *)
+
+(* Each wait the program asks for, and what is being shaken through it *)
+type wait = { hours : int; agitated : string list }
+
+let waits (p : Ir.program) : wait list =
+  let agitating = ref [] in
+  List.filter_map
+    (function
+      | Ir.Set_agitation { subject = Ir.Sample name; on } ->
+          agitating :=
+            (if on then name :: List.filter (( <> ) name) !agitating
+             else List.filter (( <> ) name) !agitating);
+          None
+      | Ir.Hold { hours } -> Some { hours; agitated = List.rev !agitating }
+      | _ -> None)
+    p.steps
+
+(* A wait is modelled by a fixed number of shuttle cycles, not by its
+   real length. This says, for each one, what the program asked for and
+   what the BRS actually contains, so the gap is never silent. *)
+let timing ?(cycles = 2) (p : Ir.program) : string list =
+  List.map
+    (fun w ->
+      let asked = float_of_int w.hours *. 3600. in
+      match w.agitated with
+      | [] ->
+          Printf.sprintf "wait %d h: nothing is being agitated, so the model has no frames for it"
+            w.hours
+      | names ->
+          Printf.sprintf
+            "wait %d h (%.0f s) agitating %s: modelled as %d shuttle cycles, %.0f s of board time"
+            w.hours asked (String.concat ", " names) cycles
+            (float_of_int cycles *. cycle_seconds))
+    (waits p)
 
 (* What ended up where, for a report or a diagram caption *)
 let describe ?(layout = Board.opendrop) (p : Ir.program) : string =

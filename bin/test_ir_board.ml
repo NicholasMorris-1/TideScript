@@ -164,6 +164,59 @@ let () =
       Render.write ~title:(path ^ ": heated") "dot_output/ir_heat_final.dot" final
   | [] -> check "the heated run has a trace" false);
 
+  (* ---------------------------------------------------------------- *)
+  (* Agitation: shuttling, and what a wait stands for                   *)
+  (* ---------------------------------------------------------------- *)
+  let path = "examples/opendrop_agitate.tide" in
+  let ag_ir = Ir.of_string (Ir.to_string (Ir.of_expression ~source:path ~target:"opendrop" (parse_tide path))) in
+  Printf.printf "\n%s\n" path;
+  List.iter (fun l -> Printf.printf "  %s\n" l) (From_ir.timing ag_ir);
+
+  let b = From_ir.brs ag_ir in
+  let shuttle_frames =
+    Array.to_list b.Experiment.labels |> List.filter (starts_with "move sol_z")
+  in
+  List.iter (fun l -> Printf.printf "  %s\n" l) shuttle_frames;
+
+  (* The same program without the agitate statements: the wait then has
+     nothing to do, so the difference is exactly the shuttling. *)
+  let idle =
+    { ag_ir with steps = List.filter (function Ir.Set_agitation _ -> false | _ -> true) ag_ir.steps }
+  in
+  let quiet = From_ir.brs idle in
+  check "a wait with nothing shaking adds no frames, and agitating adds two cycles"
+    (Array.length b.Experiment.labels - Array.length quiet.Experiment.labels = 4);
+
+  (* the droplet shuttles inside the heat zone, so it stays on the heater *)
+  let zone = List.find (fun z -> List.mem (3, 4) (Board.zone_cells z)) Board.opendrop.zones in
+  let cells = Board.zone_cells zone in
+  let contains needle s =
+    let n = String.length needle in
+    let rec go i = i + n <= String.length s && (String.sub s i n = needle || go (i + 1)) in
+    go 0
+  in
+  let agitation =
+    let all = Array.to_list b.Experiment.labels in
+    List.filteri (fun i _ -> i >= List.length all - 4) all
+  in
+  check "it shuttles within the heat zone"
+    (List.for_all
+       (fun l ->
+         2 = List.length (List.filter (fun p -> contains (Experiment.show p) l) cells))
+       agitation);
+
+  let r = Experiment.run b in
+  Printf.printf "  states: %d, transitions: %d, time: %.1fs\n" r.stats.states r.stats.trans r.stats.time;
+  check "the agitated run finishes" (r.finished <> []);
+  check "nothing gets stuck while agitating" (r.stuck = []);
+  check "the agitated droplet is where the program expects" (r.wrong = []);
+  check "the droplet ends on the heat zone" (List.assoc_opt "sol_z" b.Experiment.expected <> None
+                                             && List.mem (List.assoc "sol_z" b.Experiment.expected) cells);
+
+  (match List.rev r.trace with
+  | (_, final) :: _ -> Render.write ~title:(path ^ ": agitated") "dot_output/ir_agitate_final.dot" final
+  | [] -> ());
+
   if !failures = 0 then print_endline "\nok"
   else (
     Printf.printf "\n%d checks failed\n" !failures;
