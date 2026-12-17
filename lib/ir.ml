@@ -431,3 +431,140 @@ let to_json (p : program) : Json.t =
     ]
 
 let to_string p = Json.to_string (to_json p)
+
+(* ------------------------------------------------------------------ *)
+(* Reading the IR back                                                *)
+(* ------------------------------------------------------------------ *)
+
+exception Read_error of string
+
+let bad fmt = Printf.ksprintf (fun s -> raise (Read_error s)) fmt
+
+let field key j =
+  match Json.member key j with Some v -> v | None -> bad "this object has no %s" key
+
+let str key j =
+  match Json.to_string_opt (field key j) with Some s -> s | None -> bad "%s is not a string" key
+
+let num key j =
+  match Json.to_float_opt (field key j) with Some f -> f | None -> bad "%s is not a number" key
+
+let items key j =
+  match Json.member key j with
+  | None -> []
+  | Some v -> (
+      match Json.to_list_opt v with Some l -> l | None -> bad "%s is not a list" key)
+
+let optional key j f = Option.map f (Json.member key j)
+let str_of j = match Json.to_string_opt j with Some s -> s | None -> bad "expected a string"
+
+let quantity_of j =
+  { value = num "value" j; units = (match Json.member "unit" j with
+                                   | Some u -> str_of u
+                                   | None -> bad "a quantity has no unit") }
+
+let material_of j =
+  let kind = str "kind" j in
+  {
+    m_id = str "id" j;
+    m_kind = kind;
+    m_spec =
+      (match Json.member (if kind = "peptide" then "sequence" else "formula") j with
+      | Some v -> str_of v
+      | None -> "");
+  }
+
+let component_of j =
+  { c_solute = str "solute" j; c_concentration = quantity_of (field "concentration" j) }
+
+let reagent_of j =
+  {
+    rg_id = str "id" j;
+    rg_kind = str "kind" j;
+    rg_components = List.map component_of (items "components" j);
+    rg_solvents = List.map str_of (items "solvents" j);
+    rg_amino_acid = optional "amino_acid" j str_of;
+    rg_neat_molecule = optional "molecule" j str_of;
+  }
+
+let vessel_of j =
+  match str "kind" j with
+  | "resin" ->
+      Resin_decl
+        {
+          id = str "id" j;
+          loading_mmol_g = (quantity_of (field "loading" j)).value;
+          peptide = str "peptide" j;
+        }
+  | "reaction_vessel" ->
+      Rv_decl
+        {
+          id = str "id" j;
+          resin = str "resin" j;
+          resin_mass_mg = (quantity_of (field "resin_mass" j)).value;
+        }
+  | k -> bad "unknown vessel kind %s" k
+
+(* A subject is a sample unless it is marked as a vessel *)
+let subject_of key j =
+  let name = str key j in
+  match Json.member (key ^ "_kind") j with
+  | Some k when str_of k = "vessel" -> Vessel name
+  | _ -> Sample name
+
+let step_of j =
+  match str "op" j with
+  | "load" -> Load { sample = str "sample" j; source = str "source" j }
+  | "mix" ->
+      Mix_into
+        {
+          into = str "into" j;
+          inputs =
+            List.map (fun i -> (str "sample" i, num "equivalents" i)) (items "inputs" j);
+          volume = optional "volume" j quantity_of;
+        }
+  | "combine" -> Combine_into { into = str "into" j; inputs = List.map str_of (items "inputs" j) }
+  | "transfer" ->
+      Transfer
+        {
+          sample = str "sample" j;
+          volume = quantity_of (field "volume" j);
+          into = subject_of "into" j;
+        }
+  | "dispense" -> Dispense_sample { sample = str "sample" j }
+  | "drain" -> Drain_vessel { vessel = str "vessel" j }
+  | "set_temperature" ->
+      Set_temperature
+        { subject = subject_of "subject" j; celsius = (quantity_of (field "temperature" j)).value }
+  | "agitate" ->
+      Set_agitation
+        {
+          subject = subject_of "subject" j;
+          on =
+            (match Json.to_bool_opt (field "on" j) with
+            | Some b -> b
+            | None -> bad "agitate: on is not a boolean");
+        }
+  | "hold" -> Hold { hours = int_of_float (quantity_of (field "duration" j)).value }
+  | "alias" -> Alias { sample = str "sample" j; source = str "source" j }
+  | "output" -> Output { sample = str "sample" j }
+  | op -> bad "unknown step %s" op
+
+let of_json (j : Json.t) : program =
+  (match Json.member "tidescript_ir" j with
+  | Some v ->
+      let v = str_of v in
+      if v <> version then
+        bad "this IR is version %s, but this compiler reads version %s" v version
+  | None -> bad "this is not a TideScript IR: it has no tidescript_ir field");
+  {
+    target = str "target" j;
+    source = optional "source" j str_of;
+    materials = List.map material_of (items "materials" j);
+    reagents = List.map reagent_of (items "reagents" j);
+    vessels = List.map vessel_of (items "vessels" j);
+    steps = List.map step_of (items "steps" j);
+  }
+
+let of_string s = of_json (Json.of_string s)
+let of_file path = of_json (Json.of_file path)

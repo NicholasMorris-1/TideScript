@@ -127,6 +127,236 @@ let to_string ?(width = 84) v =
   Buffer.contents buf
 
 (* ------------------------------------------------------------------ *)
+(* Reading                                                            *)
+(* ------------------------------------------------------------------ *)
+
+exception Parse_error of string
+
+let of_string (s : string) : t =
+  let n = String.length s in
+  let pos = ref 0 in
+  let fail fmt =
+    Printf.ksprintf (fun msg -> raise (Parse_error (Printf.sprintf "%s at byte %d" msg !pos))) fmt
+  in
+  let peek () = if !pos < n then Some s.[!pos] else None in
+  let advance () = incr pos in
+  let rec skip_space () =
+    match peek () with
+    | Some (' ' | '\t' | '\n' | '\r') ->
+        advance ();
+        skip_space ()
+    | _ -> ()
+  in
+  let literal word value =
+    let len = String.length word in
+    if !pos + len <= n && String.sub s !pos len = word then (
+      pos := !pos + len;
+      value)
+    else fail "expected %s" word
+  in
+  let expect c =
+    skip_space ();
+    match peek () with
+    | Some c' when c' = c -> advance ()
+    | Some c' -> fail "expected %c but found %c" c c'
+    | None -> fail "expected %c but the text ended" c
+  in
+  (* \uXXXX, encoded as UTF-8. A surrogate pair is read as one character. *)
+  let read_escaped_unicode () =
+    let hex4 () =
+      if !pos + 4 > n then fail "incomplete \\u escape";
+      let h = String.sub s !pos 4 in
+      pos := !pos + 4;
+      match int_of_string_opt ("0x" ^ h) with
+      | Some v -> v
+      | None -> fail "bad \\u escape %s" h
+    in
+    let code = hex4 () in
+    if code >= 0xD800 && code <= 0xDBFF && !pos + 2 <= n && s.[!pos] = '\\' && s.[!pos + 1] = 'u'
+    then (
+      pos := !pos + 2;
+      let low = hex4 () in
+      if low >= 0xDC00 && low <= 0xDFFF then
+        0x10000 + ((code - 0xD800) * 0x400) + (low - 0xDC00)
+      else fail "bad surrogate pair")
+    else code
+  in
+  let utf8 buf code =
+    let add c = Buffer.add_char buf (Char.chr c) in
+    if code < 0x80 then add code
+    else if code < 0x800 then (
+      add (0xC0 lor (code lsr 6));
+      add (0x80 lor (code land 0x3F)))
+    else if code < 0x10000 then (
+      add (0xE0 lor (code lsr 12));
+      add (0x80 lor ((code lsr 6) land 0x3F));
+      add (0x80 lor (code land 0x3F)))
+    else (
+      add (0xF0 lor (code lsr 18));
+      add (0x80 lor ((code lsr 12) land 0x3F));
+      add (0x80 lor ((code lsr 6) land 0x3F));
+      add (0x80 lor (code land 0x3F)))
+  in
+  let read_string () =
+    expect '"';
+    let buf = Buffer.create 16 in
+    let rec go () =
+      match peek () with
+      | None -> fail "the text ended inside a string"
+      | Some '"' -> advance ()
+      | Some '\\' -> (
+          advance ();
+          match peek () with
+          | None -> fail "the text ended inside an escape"
+          | Some c ->
+              advance ();
+              (match c with
+              | '"' -> Buffer.add_char buf '"'
+              | '\\' -> Buffer.add_char buf '\\'
+              | '/' -> Buffer.add_char buf '/'
+              | 'b' -> Buffer.add_char buf '\b'
+              | 'f' -> Buffer.add_char buf '\012'
+              | 'n' -> Buffer.add_char buf '\n'
+              | 'r' -> Buffer.add_char buf '\r'
+              | 't' -> Buffer.add_char buf '\t'
+              | 'u' -> utf8 buf (read_escaped_unicode ())
+              | c -> fail "unknown escape \\%c" c);
+              go ())
+      | Some c ->
+          advance ();
+          Buffer.add_char buf c;
+          go ()
+    in
+    go ();
+    Buffer.contents buf
+  in
+  let read_number () =
+    let start = !pos in
+    let digits () =
+      match peek () with
+      | Some ('-' | '+') -> advance ()
+      | _ -> ();
+      let rec go () =
+        match peek () with
+        | Some c when (c >= '0' && c <= '9') ->
+            advance ();
+            go ()
+        | _ -> ()
+      in
+      go ()
+    in
+    digits ();
+    let is_float = ref false in
+    (match peek () with
+    | Some '.' ->
+        is_float := true;
+        advance ();
+        digits ()
+    | _ -> ());
+    (match peek () with
+    | Some ('e' | 'E') ->
+        is_float := true;
+        advance ();
+        digits ()
+    | _ -> ());
+    let text = String.sub s start (!pos - start) in
+    if text = "" then fail "expected a number";
+    if !is_float then
+      match float_of_string_opt text with
+      | Some f -> Float f
+      | None -> fail "bad number %s" text
+    else
+      match int_of_string_opt text with
+      | Some i -> Int i
+      | None -> (
+          match float_of_string_opt text with
+          | Some f -> Float f
+          | None -> fail "bad number %s" text)
+  in
+  let rec read_value () =
+    skip_space ();
+    match peek () with
+    | None -> fail "the text ended where a value was expected"
+    | Some '"' -> Str (read_string ())
+    | Some '{' -> read_object ()
+    | Some '[' -> read_array ()
+    | Some 't' -> literal "true" (Bool true)
+    | Some 'f' -> literal "false" (Bool false)
+    | Some 'n' -> literal "null" Null
+    | Some _ -> read_number ()
+  and read_object () =
+    expect '{';
+    skip_space ();
+    match peek () with
+    | Some '}' ->
+        advance ();
+        Obj []
+    | _ ->
+        let rec fields acc =
+          skip_space ();
+          let key = read_string () in
+          expect ':';
+          let value = read_value () in
+          let acc = (key, value) :: acc in
+          skip_space ();
+          match peek () with
+          | Some ',' ->
+              advance ();
+              fields acc
+          | Some '}' ->
+              advance ();
+              Obj (List.rev acc)
+          | Some c -> fail "expected , or } but found %c" c
+          | None -> fail "the text ended inside an object"
+        in
+        fields []
+  and read_array () =
+    expect '[';
+    skip_space ();
+    match peek () with
+    | Some ']' ->
+        advance ();
+        Arr []
+    | _ ->
+        let rec items acc =
+          let value = read_value () in
+          let acc = value :: acc in
+          skip_space ();
+          match peek () with
+          | Some ',' ->
+              advance ();
+              items acc
+          | Some ']' ->
+              advance ();
+              Arr (List.rev acc)
+          | Some c -> fail "expected , or ] but found %c" c
+          | None -> fail "the text ended inside an array"
+        in
+        items []
+  in
+  let v = read_value () in
+  skip_space ();
+  if !pos <> n then fail "unexpected text after the value";
+  v
+
+let of_file path =
+  let ic = open_in_bin path in
+  Fun.protect
+    ~finally:(fun () -> close_in ic)
+    (fun () -> of_string (really_input_string ic (in_channel_length ic)))
+
+(* ------------------------------------------------------------------ *)
+(* Looking things up                                                  *)
+(* ------------------------------------------------------------------ *)
+
+let member key = function Obj fields -> List.assoc_opt key fields | _ -> None
+let to_string_opt = function Str s -> Some s | _ -> None
+let to_int_opt = function Int i -> Some i | Float f -> Some (int_of_float f) | _ -> None
+let to_float_opt = function Float f -> Some f | Int i -> Some (float_of_int i) | _ -> None
+let to_bool_opt = function Bool b -> Some b | _ -> None
+let to_list_opt = function Arr l -> Some l | _ -> None
+
+(* ------------------------------------------------------------------ *)
 (* Small helpers for building objects                                 *)
 (* ------------------------------------------------------------------ *)
 

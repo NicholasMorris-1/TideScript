@@ -21,3 +21,9 @@
  (name test_experiment)
  (modules test_experiment)
  (libraries tidescript))
+
+(executable
+ (public_name test_ir_board)
+ (name test_ir_board)
+ (modules test_ir_board)
+ (libraries tidescript))

@@ -1,0 +1,17 @@
+#A two-reagent mix on the OpenDrop board: each solution dispenses a
+#droplet, the two meet on the array and merge into one.
+
+#declare peptide
+peptide pep_a = <SADCLKSCLRMCPDRIIL>;
+
+#declare molecule
+molecule mol_b = (C14H31N7O8S);
+
+#declare solvents
+solvent dmf;
+
+#init solutions by passing in materials
+solution sol_x = [pep_a(2.0 mM)] in [dmf];
+solution sol_y = [mol_b(2.87 mgML)] in [dmf];
+
+solution sol_z = mix sol_x (1.0 eq) + sol_y (3.0 eq) at 50.0 mL
