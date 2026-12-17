@@ -18,10 +18,14 @@ The JSON file is the seam: the front end emits one, a backend reads one, and nei
 tidescript program.tide                      interpret, print the state (no --target)
 tidescript --target opendrop program.tide    compile, print the IR as JSON
 tidescript --target opendrop -o out.json …   write it to a file instead of stdout
-tidescript --target opendrop --emit brs …    refused: From_ir is not wired to the CLI yet
+tidescript --target opendrop --emit brs …    build and run the BRS, report the run
+tidescript --target opendrop --emit dot …    and write a diagram per state + transitions
+tidescript --target opendrop --emit dot --svg -o dir …   render them with Graphviz
 ```
 
-`--emit` is `ir` by default with a target and `state` without; `--list-targets` lists the backends (`opendrop` only, in `lib/target.ml`). Output goes to **stdout** unless `-o` is given, so compiling never writes to the tree by itself.
+`--emit` is `ir` by default with a target and `state` without; `--list-targets` lists the backends (`opendrop` only, in `lib/target.ml`). Output goes to **stdout** unless `-o` is given (for `--emit dot`, `-o` is a *directory*, default `dot_output/<program>`), so compiling never writes to the tree by itself. `--cycles n` sets what a wait is modelled by.
+
+`--emit brs|dot` reports reservoirs, frame count, `From_ir.timing`, state/transition counts, and how many states are finished/stuck/branching/wrong with the expected droplet positions — **branching or wrong states mean the program interferes with itself**, which is the main thing this pipeline is for. The state diagrams are named `<i>.dot` to match the URLs in the library's `transitions.dot`, so the rendered graph is clickable through to the boards. Note the IR is written to JSON and read back even here, so the CLI takes the same path a backend reading a file would.
 
 ## Build and run
 
@@ -92,7 +96,9 @@ plus, in experiment states, a separate region holding `Step(k)` (program counter
   - **Durations are not expanded.** `Dispense.java` spaces frames 500 ms apart (`delay(500 * i, …)`), so a cycle ≈ 1 s and `wait for 3 hours` would be ~10 000 cycles / ~21 600 states (the mix-heat-agitate example is already 71 states). A wait is `?cycles` cycles (default 2) and `From_ir.timing p` reports asked-vs-modelled time per wait; a wait with nothing shaking produces no frames. Real timing needs `Sbrs` rates.
   - `mix_sites layout` orders the open array cells from the board centre outwards, skipping wells, landing pads and heat zones; the first free one with a free neighbour (for the shuttle) wins — (3,7) on `Board.opendrop`.
   - Everything else (`combine`, `transfer`, `drain`, `dispense`, `changeTemp` on a vessel) raises `Read_error "... not implemented for OpenDrop yet"`.
-  - **A mix ignores the equivalents and volume** the program asks for: one droplet merges with one droplet. Routes are not planned around other droplets, so a program using more than two reagents will hit `Compile_error "the route runs into droplet X"`.
+  - **Merging consumes a droplet, not the stock.** A program may mix from `sol_x` twice; the IR loads a reagent once (a sample is a value there), so the reader dispenses another droplet from the reservoir when a mix needs one that is gone.
+  - **Site selection avoids crossings, but does not plan paths.** `site_for` only accepts a cell both parents can reach without their column-then-row route running into another droplet. It picks better sites; it cannot route around anything.
+  - **A mix ignores the equivalents and volume** the program asks for: one droplet merges with one droplet.
 - `render.ml`: board-shaped Graphviz (neato, pinned positions from `(row,col)` params, regions behind fluxels, state and reagents shown inside fluxels, legend). `Render.write ?title file big`; `write_raw` gives the library's `Big.to_dot`.
 
 ## Tests and expected results
@@ -105,7 +111,8 @@ plus, in experiment states, a separate region holding `Step(k)` (program counter
 ## Open ends / ideas
 
 - **Mix ratios and volumes.** The IR carries equivalents and a final volume; the OpenDrop reader ignores both. Honouring 1:3 means dispensing three droplets of one parent and merging them in turn.
-- **Routing.** `Experiment`'s `move` goes column-first then row and fails if another droplet is in the way; the reader does not plan around parked droplets. Needed before programs with three or four reagents work.
+- **Parking and interference.** `opendrop1.tide` compiles (73 frames, 136 states) but the BRS reports **3 branching states and 1 wrong**: `sol_z` is parked at (3,7), so energising (3,6) to move `new_solution` to the heater puts `sol_z` on an inactive fluxel linked to an active one and the physics `move` rule applies to it too. Needs a parking policy (keep products clear of cells that will later be energised, or deactivate behind a moving droplet). `--emit brs` is how you see this.
+- **Routing.** `Experiment`'s `move` goes column-first then row and fails if another droplet is in the way; the reader chooses sites both parents can reach but does not plan paths.
 - **No heater off.** The language has no way to switch a heater off (`Experiment.heat_off` is unreachable from `.tide`), so `changeTemp x to 21.0 C` leaves the heater on at room temperature, and `stop agitate` leaves the droplet parked on a live zone. Heat does not change droplet contents.
 - **Timing is a stand-in.** A wait is a bounded number of shuttle cycles, not its real length (see `from_ir.ml`); `Sbrs` rates are the way to model duration properly.
 - Wiring `From_ir` into the CLI (`--emit brs`), which currently refuses.
