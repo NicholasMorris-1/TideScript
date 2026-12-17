@@ -72,8 +72,18 @@ let par_all = function [] -> Big.one | b :: bs -> List.fold_left Big.par b bs
 (* Put bigraphs side by side in separate regions (parallel product) *)
 let ppar_all bs = List.fold_left Big.ppar Big.id_eps bs
 
+(* What a droplet carries, e.g. Reagent("A"). Merging droplets pools
+   their reagents; splitting copies them into both halves. *)
+let reagent name = Ctrl.make "Reagent" ~params:[ Ctrl.Val (Expr.Str name) ] 0
+
+(* Program counter of an experiment: Step(k) means frame k runs next *)
+let step k = Ctrl.make "Step" ~params:[ Ctrl.Val (Expr.Int k) ] 0
+
 (* A droplet with nothing in it yet *)
 let droplet_big = Big.nest (ion droplet) Big.one
+
+(* A droplet of one reagent *)
+let droplet_of name = Big.nest (ion droplet) (atom (reagent name))
 
 (* ------------------------------------------------------------------ *)
 (* Fluxel state (fills one fluxel site)                               *)

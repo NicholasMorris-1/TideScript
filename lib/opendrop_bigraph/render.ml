@@ -106,10 +106,24 @@ let site_cell ss =
   td ~attrs:" BORDER=\"1\" STYLE=\"dashed\" COLOR=\"#aaaaaa\""
     (font ~size:7 ~color:"#888888" ("site " ^ String.concat "," (List.map string_of_int (List.sort compare ss))))
 
+(* Reagents carried by a droplet node, e.g. "A+B" *)
+let reagents_of info d =
+  List.filter_map
+    (fun k ->
+      match (name info k, Ctrl.params (ctrl info k)) with
+      | "Reagent", [ Ctrl.Val (Expr.Str s) ] -> Some s
+      | _ -> None)
+    (kids info d)
+  |> String.concat "+"
+
 let fluxel_node info i (r, c) =
   let ks = kids info i in
   let has n = List.exists (fun k -> name info k = n) ks in
-  let droplets = List.length (List.filter (fun k -> name info k = "Droplet") ks) in
+  let drop_nodes = List.filter (fun k -> name info k = "Droplet") ks in
+  let droplets = List.length drop_nodes in
+  let contents =
+    List.map (reagents_of info) drop_nodes |> List.filter (( <> ) "") |> String.concat " / "
+  in
   let heat = List.find_map (fun k -> if name info k = "Heated" then heat_of (ctrl info k) else None) ks in
   let others = List.filter (fun k -> not (List.mem (name info k) shown_specially)) ks in
   let coord = td (font ~size:7 ~color:"#999999" (Printf.sprintf "%d,%d" r c)) in
@@ -125,19 +139,23 @@ let fluxel_node info i (r, c) =
     | Some t -> td (font ~size:9 ~color:orange (Printf.sprintf "<B>%.0f °C</B>" t))
     | None -> td (font ~size:9 " ")
   in
-  let extra = List.map (fun k -> td (font ~size:7 (esc (name info k)))) others in
+  let carried = if contents = "" then [] else [ td (font ~size:8 ~color:blue (esc contents)) ] in
+  let extra = carried @ List.map (fun k -> td (font ~size:7 (esc (name info k)))) others in
   let fill, border, pen = if has "Active" then (green_bg, green, 2.5) else ("#ffffff", "#666666", 1.2) in
   Printf.sprintf
     "style=\"rounded,filled\", fillcolor=\"%s\", color=\"%s\", penwidth=%.1f, tooltip=\"Fluxel(%d,%d)\", label=%s"
     fill border pen r c (column ([ coord; middle; bottom ] @ extra))
 
 let reservoir_node info i (r, c) =
-  let n = List.length (List.filter (fun k -> name info k = "Droplet") (kids info i)) in
+  let drops = List.filter (fun k -> name info k = "Droplet") (kids info i) in
+  let n = List.length drops in
+  let reagent = match drops with d :: _ -> reagents_of info d | [] -> "" in
   Printf.sprintf
     "style=\"rounded,filled\", fillcolor=\"#2f6fa7\", color=\"#1d4f7c\", penwidth=1.5, tooltip=\"Reservoir(%d,%d)\", label=%s"
     r c
-    (column [ td (font ~size:9 ~color:"#ffffff" "<B>Reservoir</B>");
-              td (font ~size:12 ~color:"#ffffff" (Printf.sprintf "● × %d" n)) ])
+    (column ([ td (font ~size:9 ~color:"#ffffff" "<B>Reservoir</B>");
+               td (font ~size:12 ~color:"#ffffff" (Printf.sprintf "● × %d" n)) ]
+             @ if reagent = "" then [] else [ td (font ~size:9 ~color:"#ffffff" (esc reagent)) ]))
 
 let other_node info i =
   Printf.sprintf "style=\"rounded,filled\", fillcolor=\"#ffffff\", color=\"#666666\", label=\"%s\"" (name info i)

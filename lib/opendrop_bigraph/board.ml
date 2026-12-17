@@ -157,8 +157,10 @@ let validate l =
 
 (* Build the board. Returns the bigraph and the cell of each site, in
    site order: site i belongs to the i-th cell of the list. All link
-   names are closed. *)
-let build l =
+   names are closed. [reagents] gives the reagent in each dispenser's
+   reservoir, by dispenser name; reservoirs not listed hold plain
+   droplets. *)
+let build ?(reagents = []) l =
   validate l;
   let grid_cells = List.concat (List.init l.rows (fun r -> List.init l.cols (fun c -> (r, c)))) in
   let is_fluxel (r, c) = r >= 0 && r < l.rows && c >= 0 && c < l.cols in
@@ -172,10 +174,12 @@ let build l =
       directions
   in
   let fluxel_node ((r, c) as p) = Big.ion (Face.make (fluxel_names p)) (fluxel_at r c) in
-  let reservoir_node (((r, c) as p), fed) =
+  let reservoir_node d =
+    let ((r, c) as p) = d.reservoir in
+    let one () = match List.assoc_opt d.name reagents with Some n -> droplet_of n | None -> droplet_big in
     Big.nest
-      (Big.ion (Face.make [ link_name p fed ]) (reservoir_at r c))
-      (par_all (List.init l.reservoir_droplets (fun _ -> droplet_big)))
+      (Big.ion (Face.make [ link_name p (feeds d) ]) (reservoir_at r c))
+      (par_all (List.init l.reservoir_droplets (fun _ -> one ())))
   in
   let zoned = List.concat_map zone_cells l.zones in
   let welled = List.concat_map (fun d -> d.well) l.dispensers in
@@ -187,7 +191,7 @@ let build l =
     List.map
       (fun d ->
         Big.nest (ion dispenser)
-          (par_all (reservoir_node (d.reservoir, feeds d) :: List.map fluxel_node d.well)))
+          (par_all (reservoir_node d :: List.map fluxel_node d.well)))
       l.dispensers
   in
   (* Site order follows this par order: zone fluxels, dispenser fluxels, the rest *)

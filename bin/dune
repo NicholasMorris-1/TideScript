@@ -15,3 +15,9 @@
  (name test_opendrop)
  (modules test_opendrop)
  (libraries tidescript))
+
+(executable
+ (public_name test_experiment)
+ (name test_experiment)
+ (modules test_experiment)
+ (libraries tidescript))

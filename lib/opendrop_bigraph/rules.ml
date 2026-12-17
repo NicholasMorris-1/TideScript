@@ -44,6 +44,8 @@ let fluxel_piece ?drop ~ctrl ~names ~tag ~marker () : piece =
       ( Big.nest (Big.ion (Face.make names) ctrl) (par_all [ atom marker; site; Big.nest (ion droplet) site ]),
         [ rest; drop_label ] )
 
+(* [name] must be unique among all rules in the program: the library
+   caches each rule's pattern by its name. *)
 let make_rule ~name (lhs : piece list) (rhs : piece list) =
   let side ps = (ppar_all (List.map fst ps), List.concat_map snd ps) in
   let l, l_labels = side lhs and r, r_labels = side rhs in
@@ -95,6 +97,31 @@ let move =
       fluxel_piece ~ctrl:(fluxel_capture "rb" "cb") ~names:names_b ~tag:"b" ~marker:active () ]
     [ fluxel_piece ~ctrl:(fluxel_from "ra" "ca") ~names:names_a ~tag:"a" ~marker:inactive ();
       fluxel_piece ~ctrl:(fluxel_from "rb" "cb") ~names:names_b ~tag:"b" ~marker:active ~drop:"d" () ]
+
+(*   Fluxel(r,c)[Droplet[x] | Droplet[y] | rest]
+     ->
+     Fluxel(r,c)[Droplet[x | y] | rest]
+
+   Two droplets on one pad coalesce, pooling their contents. The Fluxel
+   is part of the pattern so droplets waiting in a reservoir (siblings
+   there too) are not merged. *)
+let merge =
+  let names = ports "f" in
+  let lhs =
+    ( Big.nest
+        (Big.ion (Face.make names) (fluxel_capture "r" "c"))
+        (par_all [ site; Big.nest (ion droplet) site; Big.nest (ion droplet) site ]),
+      [ "rest"; "x"; "y" ] )
+  and rhs =
+    ( Big.nest
+        (Big.ion (Face.make names) (fluxel_from "r" "c"))
+        (Big.par site (Big.nest (ion droplet) (Big.par site site))),
+      [ "rest"; "x"; "y" ] )
+  in
+  make_rule ~name:"merge" [ lhs ] [ rhs ]
+
+(* The physics: what droplets do on their own, between controller frames *)
+let physics = [ move; merge ]
 
 (* ------------------------------------------------------------------ *)
 (* Dispensing                                                         *)
