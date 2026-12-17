@@ -297,6 +297,7 @@ let mix_solutions_return_solution_with_unit sol1 sol2 eq1 eq2 (final_volume: flo
     match volunit with
     | Liters -> final_volume *. 1000.0
     | Milliliters -> final_volume
+    | Microliters -> final_volume /. 1000.0
     | _ -> final_volume  (* This should not happen after substitution *)
      in
   mix_solutions_return_solution sol1 sol2 eq1 eq2 final_volume_in_ml map
@@ -643,6 +644,7 @@ let add_solution_to_rv_with_unit (rvname : string) (solution_name : string) (vol
     match volunit with
     | Liters -> vol *. 1000.0
     | Milliliters -> vol
+    | Microliters -> vol /. 1000.0
     | _ -> vol  (* This should not happen after substitution *) in
   add_solution_to_rv_2 rvname solution_name volume_in_ml env
 
@@ -811,8 +813,8 @@ let string_of_vol_unit volunit =
   match volunit with
   | Liters -> "L"
   | Milliliters -> "mL"
+  | Microliters -> "uL"
   | VolumeUnitParam s -> s
-  (*| Microliters -> "uL"*)
 
 let convert_mgML_to_mm (conc: float) (solute: solute) : float =
   let molecular_weight =
@@ -875,9 +877,10 @@ let rec substitute_var (old_var : string) (new_var : string) (expr : expression)
               (match new_var with
               | "L" -> Liters
               | "mL" | "ML" -> Milliliters
+              | "uL" | "UL" -> Microliters
               | _ -> VolumeUnitParam new_var)
             else VolumeUnitParam param_name
-        | Liters | Milliliters as unit -> unit
+        | Liters | Milliliters | Microliters as unit -> unit
       in
       Mix (new_s1, new_s2, new_s3, new_eq1, new_eq2, new_vol, new_volunit)
   | Agitate s ->

@@ -26,6 +26,7 @@ rule token = parse
   | "C"             {C}
   | "g/Ml"          {GML}
   | "mL"            {ML}
+  | "uL"            {UL}
   | "g/mol"         {GMOL}
   | "L"             {L}
   | "eq"            {EQ}

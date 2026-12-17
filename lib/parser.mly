@@ -44,6 +44,7 @@
 %token GML
 %token COMMA
 %token ML
+%token UL
 %token GMOL
 %token MG
 %token C
@@ -86,6 +87,7 @@ argument:
   | v = ID {StringArg(v)}
   | x = FLOAT {FloatArg(x)}
   | ML {StringArg("mL")}
+  | UL {StringArg("uL")}
   | L {StringArg("L")}
   | MM {StringArg("mM")}
   | MGML {StringArg("mg/mL")}
@@ -133,6 +135,7 @@ volume_type:
 
 volume_unit:
   | ML { Milliliters }
+  | UL { Microliters }
   | L { Liters }
   | id = ID { VolumeUnitParam id }
 
