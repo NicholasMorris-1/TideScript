@@ -125,10 +125,33 @@ let experiment ?(layout = Board.opendrop) ?(cycles = 2) (p : Ir.program) : Exper
   let shuttle_room q =
     List.exists (fun n -> in_grid n && (not (occupied n)) && not (List.mem n wells)) (neighbours q)
   in
-  let site_for into =
-    match List.find_opt (fun q -> (not (occupied q)) && shuttle_room q) sites with
+  (* Droplets travel column first, then row ([Experiment.route]), and the
+     compiler rejects a route that runs into another droplet. So a meeting
+     cell is only usable if both parents can get there: with two mixes the
+     first product is parked on the board and the straight route to the
+     obvious second site may well cross it. *)
+  let reachable_from names q =
+    List.for_all
+      (fun name ->
+        let from = List.assoc name drops.at in
+        List.for_all
+          (fun cell ->
+            match List.find_opt (fun (_, p) -> p = cell) drops.at with
+            | Some (other, _) -> List.mem other names
+            | None -> true)
+          (Experiment.route from q))
+      names
+  in
+  let site_for into parents =
+    match
+      List.find_opt
+        (fun q -> (not (occupied q)) && shuttle_room q && reachable_from parents q)
+        sites
+    with
     | Some q -> q
-    | None -> fail "mix %s: the board has no free cell left to mix in" into
+    | None ->
+        fail "mix %s: no free cell left that both %s can reach without crossing another droplet"
+          into (String.concat " and " parents)
   in
   let unit_holding reagent =
     match List.find_opt (fun (_, r) -> r = reagent) assignment with
@@ -174,15 +197,29 @@ let experiment ?(layout = Board.opendrop) ?(cycles = 2) (p : Ir.program) : Exper
   let agitating = ref [] in
   let ops = ref [] in
   let add o = ops := o :: !ops in
+  let dispense sample source =
+    let d = unit_holding source in
+    add (Experiment.dispense ~from:d sample);
+    place sample (Board.landing d)
+  in
+  (* Merging consumes a droplet, but not the solution it came from: a
+     program may mix from the same stock twice ("sol_z = mix sol_x + sol_y"
+     and then another mix of sol_x). The IR loads a reagent once, because
+     a sample is a value there; on the board the droplet is gone, so the
+     reservoir dispenses another. *)
+  let ensure name =
+    if not (List.mem_assoc name drops.at) then
+      if List.mem_assoc name (List.map (fun (u, r) -> (r, u)) assignment) then dispense name name
+      else fail "no droplet called %s, and no reservoir holds it" name
+  in
   let step = function
-    | Ir.Load { sample; source } ->
-        let d = unit_holding source in
-        add (Experiment.dispense ~from:d sample);
-        place sample (Board.landing d)
+    | Ir.Load { sample; source } -> dispense sample source
     | Ir.Mix_into { into; inputs; volume = _ } -> (
         match inputs with
         | [ (a, _); (b, _) ] ->
-            let site = site_for into in
+            ensure a;
+            ensure b;
+            let site = site_for into [ a; b ] in
             (* the droplets meet at [site]: a goes there, then b is drawn
                onto it and the two merge *)
             add (Experiment.move a site);
