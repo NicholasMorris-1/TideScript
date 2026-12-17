@@ -150,7 +150,14 @@ let output_to_dot bigraph filename =
   Big.to_dot bigraph  "b" |> output_string oc;
   close_out oc
 
+(* Create [dir] (and any missing parents) if it does not exist yet. *)
+let rec ensure_dir dir =
+  if dir <> "" && dir <> "." && dir <> "/" && not (Sys.file_exists dir) then (
+    ensure_dir (Filename.dirname dir);
+    try Sys.mkdir dir 0o755 with Sys_error _ when Sys.is_directory dir -> ())
+
 let save_dot_to_dir bigraph dir filename =
+  ensure_dir dir;
   let path = Filename.concat dir filename in
   let oc = open_out path in
   Big.to_dot bigraph "b" |> output_string oc;
@@ -163,6 +170,7 @@ let output_to_tikz bigraph filename =
   close_out oc
 
 let save_tikz_to_dir bigraph dir filename =
+  ensure_dir dir;
   let path = Filename.concat dir filename in
   let oc = open_out path in
   Tikz.big_to_tikz bigraph |> output_string oc;

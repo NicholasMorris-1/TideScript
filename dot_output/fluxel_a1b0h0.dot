@@ -1,0 +1,13 @@
+digraph "b" {
+newrank = true;
+stylesheet = "style.css";
+r0 [ label="0", style="dashed", shape=box, width=.28, height=.18, fontname="serif", fontsize=9.0 ];
+{ rank=source; r0 };
+v0 [ label="Fluxel", shape=ellipse, id="v0_Fluxel" fontname="sans-serif", fontsize=9.0,fixedsize=true, width=0.800000, height=.30 ];
+v1 [ label="Active", shape=ellipse, id="v1_Active" fontname="sans-serif", fontsize=9.0,fixedsize=true, width=0.800000, height=.30 ];
+{ rank=same; v0 };
+{ rank=same; v1 };
+r0 -> v0 [ arrowhead="vee", arrowsize=0.5 ];
+v0 -> v1 [ arrowhead="vee", arrowsize=0.5 ];
+edge [ color=green, arrowhead=none, arrowtail=none, arrowsize=0.3 ];
+}

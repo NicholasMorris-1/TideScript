@@ -14,4 +14,4 @@
  (public_name test_opendrop)
  (name test_opendrop)
  (modules test_opendrop)
- (libraries tidescript unix))
+ (libraries tidescript))

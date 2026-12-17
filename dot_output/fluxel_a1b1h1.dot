@@ -1,0 +1,18 @@
+digraph "b" {
+newrank = true;
+stylesheet = "style.css";
+r0 [ label="0", style="dashed", shape=box, width=.28, height=.18, fontname="serif", fontsize=9.0 ];
+{ rank=source; r0 };
+v0 [ label="HeatZone", shape=ellipse, id="v0_HeatZone" fontname="sans-serif", fontsize=9.0,fixedsize=true, width=1.000000, height=.30 ];
+v1 [ label="Fluxel", shape=ellipse, id="v1_Fluxel" fontname="sans-serif", fontsize=9.0,fixedsize=true, width=0.800000, height=.30 ];
+v2 [ label="Active", shape=ellipse, id="v2_Active" fontname="sans-serif", fontsize=9.0,fixedsize=true, width=0.800000, height=.30 ];
+v3 [ label="Droplet", shape=ellipse, id="v3_Droplet" fontname="sans-serif", fontsize=9.0,fixedsize=true, width=0.900000, height=.30 ];
+{ rank=same; v0 };
+{ rank=same; v1 };
+{ rank=same; v3; v2 };
+r0 -> v0 [ arrowhead="vee", arrowsize=0.5 ];
+v0 -> v1 [ arrowhead="vee", arrowsize=0.5 ];
+v1 -> v2 [ arrowhead="vee", arrowsize=0.5 ];
+v1 -> v3 [ arrowhead="vee", arrowsize=0.5 ];
+edge [ color=green, arrowhead=none, arrowtail=none, arrowsize=0.3 ];
+}

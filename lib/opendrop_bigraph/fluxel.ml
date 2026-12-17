@@ -1,76 +1,105 @@
-(* A single OpenDrop fluxel (electrode cell) as a bigraph.
-
-   Place graph of one cell:
-
-     Fluxel
-     ├── West{w}  East{e}  North{n}  South{s}    neighbour ports (atomic)
-     ├── Active | Inactive                       electrode state (atomic)
-     └── Droplet                                 optional
-         ├── Chem{nacl}                          zero or more chemicals; the
-         └── Chem{dye}                           link names the species
-
-   Directions. In this version of the bigraph library a node's ports are an
-   unordered multiset: [Big.ion] attaches every name to the node, with no
-   position. A Fluxel with four links could not tell its East link from its
-   West one. So each direction is its own small child node with one port.
-   The East node of a cell and the West node of the cell to its right share
-   a link (and likewise South/North). A rule such as "move east" then
-   matches  Fluxel.(East{x} | Droplet | id) || Fluxel.(West{x} | Active | id).
-
-   Electrode state. On/off is a nested node, not two different Fluxel
-   controls, so a rule that switches an electrode rewrites only that node
-   and leaves the rest of the cell in a site. *)
-
 module Big = Bigraph__Big
 module Ctrl = Bigraph__Ctrl
 module Face = Bigraph__Face
+module Solver = Bigraph__Solver
+module Brs = Bigraph__Brs
+module Fun = Bigraph__Fun
+module Ts = Bigraph__Ts
+module Tikz = Bigraph__Tikz
+module Pbrs = Bigraph__Pbrs
+module Sbrs = Bigraph__Sbrs
+module TS = Bigraph__Ts
+module Expr = Bigraph__Expr
 
-(* ---------- Controls ---------- *)
 
-let c_fluxel = Ctrl.make "Fluxel" 0
-let c_west = Ctrl.make "West" 1
-let c_east = Ctrl.make "East" 1
-let c_north = Ctrl.make "North" 1
-let c_south = Ctrl.make "South" 1
-let c_active = Ctrl.make "Active" 0 (* electrode energised *)
-let c_inactive = Ctrl.make "Inactive" 0 (* electrode off *)
-let c_droplet = Ctrl.make "Droplet" 0
+(*Model of a single fluxel. We want to capture: if it is activated, if it contains a droplet, *)
+(*if it is heated, if so what temp,*)
 
-(* A chemical species inside a droplet. Its port links to an outer name that
-   identifies the species ("nacl", "dye", ...). Chem nodes on the same link
-   are the same species, even in different droplets or cells. *)
-let c_chem = Ctrl.make "Chem" 1
 
-(* ---------- Building blocks ---------- *)
+let fluxel   = Ctrl.make "Fluxel"   0
+let active   = Ctrl.make "Active"   0
+let inactive = Ctrl.make "Inactive" 0
+let unheated = Ctrl.make "Unheated" 0
+let droplet  = Ctrl.make "Droplet"  0
 
-(* Parallel composition of a list of bigraphs (one root, shared names). *)
-let par_all = List.fold_left Big.par Big.one
+(* Heated with a concrete temperature, e.g. Heated(65.) -- used in states
+   and on the right-hand side of rules. *)
+let heated temp = Ctrl.make "Heated" ~params:[ Ctrl.Val (Expr.Float temp) ] 0
 
-let port ctrl name = Big.atom (Face.make [ name ]) ctrl
+(* Heated at any temperature -- used on the left-hand side of rules.
+   A Cons parameter in a pattern matches any value satisfying the
+   constraint; Expr.Any accepts every value. *)
+let heated_any = Ctrl.make "Heated" ~params:[ Ctrl.Cons (None, Expr.Any) ] 0
 
-let ports ~w ~e ~n ~s =
-  par_all
-    [ port c_west w; port c_east e; port c_north n; port c_south s ]
 
-let state ~active = Big.atom Face.empty (if active then c_active else c_inactive)
+let ion  c = Big.ion  Face.empty c           (* node with a hole inside *)
+let atom c = Big.atom Face.empty c           (* node with nothing inside *)
 
-let chem species = Big.atom (Face.make [ species ]) c_chem
+(* ------------------------------------------------------------------ *)
+(* States                                                             *)
+(* ------------------------------------------------------------------ *)
 
-(* [droplet ["nacl"; "dye"]] = Droplet.(Chem{nacl} | Chem{dye}).
-   A species listed twice gives two Chem nodes on one link, so the count
-   can stand for a rough amount. *)
-let droplet species =
-  Big.nest (Big.ion Face.empty c_droplet) (par_all (List.map chem species))
-
-(* [fluxel ~w ~e ~n ~s ~active ?droplet ()]
-   [w e n s] are the link names of the four neighbour ports.
-   - [droplet = None]           empty cell
-   - [droplet = Some []]        a droplet with no chemical information
-   - [droplet = Some ["nacl"]]  a droplet holding NaCl *)
-let fluxel ~w ~e ~n ~s ~active ?droplet:contents () =
-  let contents =
-    match contents with None -> [] | Some species -> [ droplet species ]
+(* heat = None -> Unheated;  heat = Some 65.0 -> Heated(65.) *)
+let make_fluxel ~is_active ~heat ~has_droplet =
+  let power = atom (if is_active then active else inactive) in
+  let temp  = atom (match heat with Some t -> heated t | None -> unheated) in
+  let parts =
+    [ power; temp ] @ (if has_droplet then [ Big.nest (ion droplet) Big.one ] else [])
   in
-  Big.nest
-    (Big.ion Face.empty c_fluxel)
-    (par_all ((ports ~w ~e ~n ~s :: state ~active :: contents)))
+  Big.nest (ion fluxel) (List.fold_left Big.par Big.one parts)
+
+(* ------------------------------------------------------------------ *)
+(* Rules                                                              *)
+(* ------------------------------------------------------------------ *)
+
+module S = Solver.Make_SAT (Solver.MC)
+module R = Brs.Make (S)
+
+(* Every rule here rewrites one marker atom into another. Atoms have no
+   sites, so there is nothing to carry over: the instantiation map is None.
+   The rest of the fluxel (the other marker, any droplet) is untouched
+   because it is outside the matched part. *)
+let swap ~name ~lhs ~rhs =
+  R.parse_react_unsafe ~name ~lhs:(atom lhs) ~rhs:(atom rhs) () None
+
+(* Electrode on / off *)
+let activate   = swap ~name:"activate"   ~lhs:inactive ~rhs:active
+let deactivate = swap ~name:"deactivate" ~lhs:active   ~rhs:inactive
+
+(* Heater on at a given temperature (only from Unheated) *)
+let heat_on temp =
+  swap ~name:(Printf.sprintf "heat_on_%.0f" temp) ~lhs:unheated ~rhs:(heated temp)
+
+(* Heater off, whatever the current temperature *)
+let heat_off = swap ~name:"heat_off" ~lhs:heated_any ~rhs:unheated
+
+(* Change temperature while heating, whatever the current temperature *)
+let set_temp temp =
+  swap ~name:(Printf.sprintf "set_temp_%.0f" temp) ~lhs:heated_any ~rhs:(heated temp)
+
+(* ------------------------------------------------------------------ *)
+(* Demo                                                               *)
+(* ------------------------------------------------------------------ *)
+
+let run_example =
+  List.iter
+    (fun (n, r) -> Printf.printf "%s valid: %b\n" n (R.is_valid_react r))
+    [ ("activate", activate); ("deactivate", deactivate); ("heat_on 65", heat_on 65.0);
+      ("heat_off", heat_off); ("set_temp 95", set_temp 95.0) ];
+
+  (* Start: off, unheated, with a droplet. Apply rules one at a time. *)
+  let s0 = make_fluxel ~is_active:false ~heat:None ~has_droplet:true in
+  let step label rule state =
+    match R.apply state [ rule ] with
+    | Some s' -> Printf.printf "\n--- after %s ---\n%s\n" label (Big.show s'); s'
+    | None    -> Printf.printf "\n--- %s: no match ---\n" label; state
+  in
+  Printf.printf "\n--- start ---\n%s\n" (Big.show s0);
+  s0
+  |> step "activate"     activate
+  |> step "activate"     activate        (* no match: already active *)
+  |> step "heat_on 65"   (heat_on 65.0)
+  |> step "set_temp 95"  (set_temp 95.0)
+  |> step "heat_off"     heat_off
+  |> step "deactivate"   deactivate
+  |> ignore
